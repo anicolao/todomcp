@@ -1,0 +1,57 @@
+name: Remove closed PR preview
+on:
+  pull_request_target:
+    types: [closed]
+permissions:
+  contents: read
+concurrency:
+  group: todomcp-pages-publish
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    permissions:
+      contents: write
+      id-token: write
+      pages: write
+    steps:
+      # Never check out or execute code from the PR in a pull_request_target workflow.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Delete only this PR's backend
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: npx firebase functions:delete "api_pr${PR_NUMBER}" --region us-central1 --project anicolao-todomcp --force --non-interactive
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages-site
+      - name: Remove this PR's Pages directory
+        working-directory: pages-site
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -rf --ignore-unmatch "pr${PR_NUMBER}"
+          if ! git diff --cached --quiet; then
+            git commit -m "Remove preview for PR #${PR_NUMBER}"
+            git push origin HEAD:gh-pages
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-site
+      - uses: actions/deploy-pages@v4

@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function googleUser() { return signedIn() && request.auth.token.firebase.sign_in_provider == 'google.com'; }
+    function record(id) { return get(/databases/$(database)/documents/integrations/$(id)).data; }
+    function enabled(id) { return signedIn() && request.auth.uid == id && record(id).enabled == true; }
+    match /{document=**} { allow read, write: if false; }
+    match /users/{uid}/integrations/{id} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      // Registration is approved by the Google user and finalized by the integration account.
+      allow create: if googleUser() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['integrationUid', 'createdAt'])
+        && request.resource.data.integrationUid == id && request.resource.data.createdAt == request.time;
+      allow delete: if googleUser() && request.auth.uid == uid;
+    }
+    match /users/{uid}/creationRequests/{id} {
+      allow read: if googleUser() && request.auth.uid == uid;
+      allow create: if googleUser() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['state','createdAt'])
+        && request.resource.data.state == 'started' && request.resource.data.createdAt == request.time;
+    }
+    match /integrations/{id} {
+      allow get: if signedIn() && (request.auth.uid == id || request.auth.uid == resource.data.creatorUid);
+      allow create: if signedIn() && request.auth.uid == id
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.creatorUid)/integrations/$(id))
+        && request.resource.data.keys().hasOnly(['creatorUid','name','todoUid','enabled','createdAt','endpointBase'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.todoUid is string && request.resource.data.endpointBase is string
+        && request.resource.data.enabled == true && request.resource.data.createdAt == request.time;
+      allow update: if googleUser() && request.auth.uid == resource.data.creatorUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','enabled'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.enabled is bool;
+      match /private/{doc} {
+        allow read, write: if enabled(id);
+      }
+      match /lists/{document=**} {
+        allow read, write: if enabled(id);
+      }
+    }
+  }
+}

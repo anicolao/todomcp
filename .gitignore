@@ -1,0 +1,16 @@
+node_modules/
+dist/
+functions/lib/
+functions/.env*
+!.env.example
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+firebase.preview.json
+playwright-report/
+test-results/
+.env.local
+gha-creds-*.json
+
+pages-site/
