@@ -1,0 +1,9 @@
+node_modules
+dist
+functions/lib
+test-results
+playwright-report
+firebase.preview.json
+package-lock.json
+functions/package-lock.json
+LICENSE

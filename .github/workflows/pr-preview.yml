@@ -1,0 +1,63 @@
+name: PR preview
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+      issues: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
+      FIREBASE_PROJECT: anicolao-todomcp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Resolve preview channel
+        id: channel
+        shell: bash
+        run: |
+          npx firebase hosting:channel:create "pr${PR_NUMBER}" --project "$FIREBASE_PROJECT" --json > /tmp/channel.json || true
+          npx firebase hosting:channel:list --project "$FIREBASE_PROJECT" --json > /tmp/channels.json
+          preview_url="$(node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/channels.json","utf8"));const channels=d.result.channels||d.result;const c=channels.find(c=>c.name.endsWith("/pr"+process.env.PR_NUMBER));if(!c)process.exit(1);console.log(c.url)')"
+          echo "url=$preview_url" >> "$GITHUB_OUTPUT"
+      - name: Build this PR's frontend and backend
+        env:
+          PREVIEW_URL: ${{ steps.channel.outputs.url }}
+          VITE_API_URL: https://us-central1-anicolao-todomcp.cloudfunctions.net/api_pr${{ github.event.pull_request.number }}
+          VITE_RELEASE: 'PR #${{ github.event.pull_request.number }}'
+        run: npm run build && npm run preview:prepare
+      - name: Deploy this PR's function
+        run: npx firebase deploy --only functions --config firebase.preview.json --project "$FIREBASE_PROJECT" --non-interactive
+      - name: Deploy this PR's website
+        env:
+          PREVIEW_URL: ${{ steps.channel.outputs.url }}
+        run: |
+          npx firebase hosting:channel:deploy "pr${PR_NUMBER}" --expires 7d --config firebase.preview.json --project "$FIREBASE_PROJECT" --non-interactive
+          curl --fail --silent "https://us-central1-anicolao-todomcp.cloudfunctions.net/api_pr${PR_NUMBER}/health"
+      - name: Publish preview link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_URL: ${{ steps.channel.outputs.url }}
+        run: node scripts/comment-preview.mjs

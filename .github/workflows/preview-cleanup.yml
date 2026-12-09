@@ -1,0 +1,33 @@
+name: Remove closed PR preview
+on:
+  pull_request_target:
+    types: [closed]
+permissions:
+  contents: read
+jobs:
+  cleanup:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Never check out or execute code from the PR in a pull_request_target workflow.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Delete only this PR's temporary deployments
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          npx firebase functions:delete "api_pr${PR_NUMBER}" --region us-central1 --project anicolao-todomcp --force --non-interactive
+          npx firebase hosting:channel:delete "pr${PR_NUMBER}" --project anicolao-todomcp --force --non-interactive
