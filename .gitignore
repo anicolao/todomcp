@@ -11,4 +11,5 @@ firebase.preview.json
 playwright-report/
 test-results/
 .env.local
+gha-creds-*.json
 

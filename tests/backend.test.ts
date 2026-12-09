@@ -121,25 +121,8 @@ describe('integration API', () => {
   });
   it('cleans up both accounts when persistence fails', async () => {
     const s = setup();
-    s.services.store = () =>
-      ({
-        write: async () => {
-          throw new Error('not used');
-        }
-      }) as unknown as Store;
-    const services = {
-      ...s.services,
-      store: (token: string) =>
-        token === 'storage-token'
-          ? ({
-              write: async () => {
-                throw new Error('persistence failed');
-              }
-            } as unknown as Store)
-          : s.services.store(token)
-    };
     const app = createApp(config, {
-      ...services,
+      ...s.services,
       store: (token) =>
         token === 'storage-token'
           ? ({
@@ -147,7 +130,7 @@ describe('integration API', () => {
                 throw new Error('persistence failed');
               }
             } as unknown as Store)
-          : ({ write: async () => {}, remove: async () => {} } as unknown as Store)
+          : s.services.store(token)
     });
     await request(app)
       .post('/integrations')
