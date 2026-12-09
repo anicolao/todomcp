@@ -13,7 +13,9 @@ const body = [
     'api_pr' +
     pr +
     String.fromCharCode(96) +
-    '). The preview expires after seven days and refreshes on each update.',
+    '). The website is published under gh-pages/pr' +
+    pr +
+    '/ and refreshes on each update. It is removed when the PR closes.',
   '',
   'Commit: ' + String.fromCharCode(96) + process.env.RELEASE_SHA + String.fromCharCode(96),
   '',

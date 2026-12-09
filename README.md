@@ -13,7 +13,7 @@ no database IAM access. Deployment permissions are separate, using GitHub OIDC w
 - Cloud Function routes for creation and management, scoped Firestore rules.
 - One-time secret URL and Cursor/VS Code JSON exports; ChatGPT setup instructions.
 - Hosted MCP initialization, tool discovery and `todo_identity`.
-- A Firebase Hosting preview **and a separately named backend function for each PR**.
+- A GitHub Pages preview **and a separately named backend function for each PR**.
 
 Todo item tools, persisted action replay and the companion Todo sharing UI are subsequent work.
 The interface states this explicitly. Todo anonymous sign-in is currently disabled; creation
@@ -61,15 +61,20 @@ Partial failures attempt account cleanup using the accounts' own Firebase tokens
 
 ## Deployment
 
-- `pr-preview.yml` deploys same-repository PRs to `prN` Hosting channels and `api_prN` functions.
+- `pr-preview.yml` deploys same-repository PRs to `https://anicolao.github.io/todomcp/prN/`
+  and `api_prN` functions. Like `../food`, each website goes into its own `prN` directory on
+  `gh-pages`, built with `/todomcp/prN/` as its base path.
   Fork PRs get checks but no deployment identity. Preview rules are tested, not deployed over the
   shared project's rules. Preview data shares the project with the dashboard and is account-scoped.
-- `pages.yml` deploys the merged backend/rules/Auth configuration and publishes the UI to Pages.
+- `pages.yml` deploys the merged backend/rules/Auth configuration and publishes the UI at
+  `https://anicolao.github.io/todomcp/`, retaining the open PR directories.
 - `checks.yml` builds, runs API and emulator security tests, then desktop/mobile browser tests.
 
 Repository variables: `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`. The
 federation provider restricts both numeric repository ID and owner ID. The deploy service account
-has deployment roles; `todomcp-runtime` has only logging permissions. Each preview expires after
-seven days. `api_prN` functions are retained until the cleanup workflow removes them on PR closure.
+has deployment roles; `todomcp-runtime` has only logging permissions. The cleanup workflow removes
+the `prN` directory and `api_prN` function on PR closure. All Pages publishers share one concurrency
+group and explicitly deploy the aggregate tree, preserving production and other PRs. Firebase
+Hosting is not used for the website or previews.
 
 Preview URLs appear in a bot comment on each PR. See [the design](docs/TODO_MCP_DESIGN.md).

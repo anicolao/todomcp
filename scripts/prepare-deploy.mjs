@@ -14,11 +14,7 @@ await writeFile(
   'functions/lib/index.js',
   entry.replaceAll('exports.api', `exports.${functionName}`)
 );
-const origins = [
-  'https://anicolao.github.io',
-  'https://anicolao-todomcp.web.app',
-  'http://localhost:5173'
-];
+const origins = ['https://anicolao.github.io', 'http://localhost:5173'];
 if (process.env.PREVIEW_URL) origins.push(new URL(process.env.PREVIEW_URL).origin);
 await writeFile(
   `functions/.env.${project}`,

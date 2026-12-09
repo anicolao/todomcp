@@ -13,3 +13,4 @@ test-results/
 .env.local
 gha-creds-*.json
 
+pages-site/

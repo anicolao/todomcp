@@ -4,22 +4,27 @@ on:
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
+# Publishing the aggregate Pages tree is serialized across PRs and production.
 concurrency:
-  group: preview-${{ github.event.pull_request.number }}
+  group: todomcp-pages-publish
   cancel-in-progress: false
 jobs:
   deploy:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: https://anicolao.github.io/todomcp/pr${{ github.event.pull_request.number }}/
     permissions:
-      contents: read
+      contents: write
       id-token: write
+      pages: write
       pull-requests: write
       issues: write
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
-      FIREBASE_PROJECT: anicolao-todomcp
+      PREVIEW_URL: https://anicolao.github.io/todomcp/pr${{ github.event.pull_request.number }}/
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,30 +39,36 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-      - name: Resolve preview channel
-        id: channel
-        shell: bash
-        run: |
-          npx firebase hosting:channel:create "pr${PR_NUMBER}" --project "$FIREBASE_PROJECT" --json > /tmp/channel.json || true
-          npx firebase hosting:channel:list --project "$FIREBASE_PROJECT" --json > /tmp/channels.json
-          preview_url="$(node -e 'const fs=require("fs");const d=JSON.parse(fs.readFileSync("/tmp/channels.json","utf8"));const channels=d.result.channels||d.result;const c=channels.find(c=>c.name.endsWith("/pr"+process.env.PR_NUMBER));if(!c)process.exit(1);console.log(c.url)')"
-          echo "url=$preview_url" >> "$GITHUB_OUTPUT"
-      - name: Build this PR's frontend and backend
+      - name: Build this PR's website and backend
         env:
-          PREVIEW_URL: ${{ steps.channel.outputs.url }}
+          BASE_PATH: /todomcp/pr${{ github.event.pull_request.number }}/
           VITE_API_URL: https://us-central1-anicolao-todomcp.cloudfunctions.net/api_pr${{ github.event.pull_request.number }}
           VITE_RELEASE: 'PR #${{ github.event.pull_request.number }}'
         run: npm run build && npm run preview:prepare
       - name: Deploy this PR's function
-        run: npx firebase deploy --only functions --config firebase.preview.json --project "$FIREBASE_PROJECT" --non-interactive
-      - name: Deploy this PR's website
-        env:
-          PREVIEW_URL: ${{ steps.channel.outputs.url }}
         run: |
-          npx firebase hosting:channel:deploy "pr${PR_NUMBER}" --expires 7d --config firebase.preview.json --project "$FIREBASE_PROJECT" --non-interactive
+          npx firebase deploy --only functions --config firebase.preview.json --project anicolao-todomcp --non-interactive
           curl --fail --silent "https://us-central1-anicolao-todomcp.cloudfunctions.net/api_pr${PR_NUMBER}/health"
+      - name: Update this PR's directory on gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          destination_dir: pr${{ github.event.pull_request.number }}
+          keep_files: true
+      - name: Read the aggregate Pages tree
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages-site
+      # GITHUB_TOKEN pushes do not themselves trigger a Pages build. Explicitly publish
+      # the entire tree so production and every open PR remain available.
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-site
+      - name: Publish GitHub Pages
+        uses: actions/deploy-pages@v4
       - name: Publish preview link
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIEW_URL: ${{ steps.channel.outputs.url }}
         run: node scripts/comment-preview.mjs
